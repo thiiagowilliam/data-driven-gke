@@ -1,0 +1,38 @@
+config {
+  type: "table",
+  schema: "${dataform.projectConfig.vars.silver_schema}",
+  name: "parsed_logs",
+  description: "Combined and parsed stdout and stderr logs."
+}
+
+-- This query combines stdout and stderr, then parses the payload.
+WITH combined_logs AS (
+  SELECT *, 'stdout' as log_source FROM ${ref("stdout")}
+  UNION ALL
+  SELECT *, 'stderr' as log_source FROM ${ref("stderr")}
+)
+
+SELECT
+  timestamp,
+  severity,
+  log_source,
+  resource.labels.cluster_name,
+  resource.labels.namespace_name,
+  resource.labels.pod_name,
+  resource.labels.container_name,
+
+  -- Extract fields from jsonPayload
+  JSON_VALUE(jsonPayload, '$.message') as message,
+  JSON_VALUE(jsonPayload, '$.event_name') as event_name,
+  JSON_VALUE(jsonPayload, '$.response_status') as response_status,
+  JSON_VALUE(jsonPayload, '$.request_method') as request_method,
+  JSON_VALUE(jsonPayload, '$.api_name') as api_name,
+  
+  -- Extract fields from textPayload using regex
+  REGEXP_EXTRACT(textPayload, r'status=(\d+)') as status_from_text,
+  REGEXP_EXTRACT(textPayload, r'method=([\w]+)') as method_from_text,
+
+  textPayload,
+  jsonPayload
+
+FROM combined_logs

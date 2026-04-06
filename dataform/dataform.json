@@ -1,0 +1,12 @@
+{
+  "defaultSchema": "sre_data_silver",
+  "assertionSchema": "dataform_assertions",
+  "warehouse": "bigquery",
+  "defaultDatabase": "resolve-ai-407701",
+  "defaultLocation": "US",
+  "vars": {
+    "original_schema": "sre_data_engineer",
+    "silver_schema": "sre_data_silver",
+    "gold_schema": "sre_data_gold"
+  }
+}
