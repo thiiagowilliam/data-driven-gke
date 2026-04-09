@@ -12,3 +12,5 @@ airflow/logs/
 
 # Data
 data/
+
+*.jsonl
