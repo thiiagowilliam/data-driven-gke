@@ -1,0 +1,11 @@
+{
+  "name": "sre_dataform",
+  "dependencies": {
+    "@dataform/core": "3.0.0"
+  },
+  "scripts": {
+    "instalar": "dataform install",
+    "compilar": "dataform compile",
+    "rodar": "dataform run"
+  }
+}

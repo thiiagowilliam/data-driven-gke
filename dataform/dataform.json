@@ -1,12 +1,13 @@
 {
-  "defaultSchema": "sre_data_silver",
-  "assertionSchema": "dataform_assertions",
-  "warehouse": "bigquery",
   "defaultDatabase": "resolve-ai-407701",
   "defaultLocation": "US",
+  "defaultSchema": "gke_logs_silver",
+  "assertionSchema": "gke_logs_assertions",
+  "warehouse": "bigquery",
   "vars": {
-    "original_schema": "sre_data_engineer",
-    "silver_schema": "sre_data_silver",
-    "gold_schema": "sre_data_gold"
+    "original_database": "resolve-ai-407701",
+    "original_schema": "gke_logs_original",
+    "silver_schema": "gke_logs_silver",
+    "gold_schema": "gke_logs_gold"
   }
 }

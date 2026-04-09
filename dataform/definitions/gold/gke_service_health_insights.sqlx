@@ -1,0 +1,71 @@
+config {
+  type: "table",
+  schema: "gke_logs_gold",
+  tags: ["gold"],
+  name: "gke_service_health_insights",
+  description: "High-level health insights per GKE service, aggregating errors, latency, and lifecycle events.",
+  columns: {
+    service_name: "The name of the application or service.",
+    namespace: "K8s namespace.",
+    total_logs: "Total count of log entries.",
+    error_count: "Count of logs with ERROR severity.",
+    warning_count: "Count of logs with WARNING severity.",
+    http_5xx_count: "Count of HTTP 5xx responses (from stdout/stderr).",
+    lifecycle_events_count: "Count of K8s events like Killing or Failed.",
+    error_rate: "Percentage of logs that are errors."
+  }
+}
+
+WITH all_logs AS (
+  SELECT
+    namespace_name AS namespace,
+    container_name AS service_name,
+    severity,
+    log_type,
+    COALESCE(json_status_code, text_status_code) AS status_code,
+    CAST(NULL AS STRING) AS event_reason
+  FROM ${ref("gke_logs_silver", "gke_logs_stdout_flattened")}
+  
+  UNION ALL
+  
+  SELECT
+    namespace_name AS namespace,
+    container_name AS service_name,
+    severity,
+    log_type,
+    json_status_code AS status_code,
+    CAST(NULL AS STRING) AS event_reason
+  FROM ${ref("gke_logs_silver", "gke_logs_stderr_flattened")}
+),
+
+k8s_events AS (
+  SELECT
+    involved_namespace AS namespace,
+    involved_name AS service_name,
+    severity,
+    log_type,
+    CAST(NULL AS INT64) AS status_code,
+    reason AS event_reason
+  FROM ${ref("gke_logs_silver", "gke_logs_events_flattened")}
+  WHERE involved_kind IN ('Pod', 'Deployment', 'ReplicaSet')
+),
+
+combined AS (
+  SELECT * FROM all_logs
+  UNION ALL
+  SELECT * FROM k8s_events
+)
+
+SELECT
+  service_name,
+  namespace,
+  COUNT(*) AS total_logs,
+  COUNTIF(severity = 'ERROR') AS error_count,
+  COUNTIF(severity = 'WARNING') AS warning_count,
+  COUNTIF(status_code >= 500) AS http_5xx_count,
+  COUNTIF(event_reason IN ('Killing', 'Failed', 'BackOff', 'Unhealthy')) AS lifecycle_events_count,
+  ROUND(SAFE_DIVIDE(COUNTIF(severity = 'ERROR'), COUNT(*)) * 100, 2) AS error_rate
+FROM combined
+WHERE service_name IS NOT NULL
+GROUP BY 1, 2
+ORDER BY error_rate DESC, total_logs DESC

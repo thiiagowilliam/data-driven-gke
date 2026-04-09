@@ -1,0 +1,68 @@
+config {
+  type: "incremental",
+  schema: "gke_logs_gold",
+  name: "gold_infrastructure_stability_matrix",
+  bigquery: {
+    partitionBy: "DATE(time_window)"
+  },
+  tags: ["gold", "sre", "rca"]
+}
+
+-- Agrega e pivota eventos de infraestrutura por hora e por nó.
+WITH infra_events_hourly AS (
+  SELECT
+    TIMESTAMP_TRUNC(timestamp, HOUR) AS time_window,
+    involved_name,
+    COUNTIF(reason = 'OOMKilled')          AS count_oom_killed,
+    COUNTIF(reason = 'Evicted')            AS count_evicted,
+    COUNTIF(reason = 'FailedScheduling')   AS count_failed_scheduling,
+    COUNTIF(reason = 'Unhealthy')          AS count_unhealthy_probes,
+    COUNTIF(reason = 'BackOff')            AS count_backoff_events
+  FROM
+    ${ref("gke_logs_events_flattened")}
+  WHERE
+    involved_name IS NOT NULL
+    ${when(incremental(), `AND timestamp > (SELECT MAX(time_window) FROM ${self()})`)}
+  GROUP BY
+    1, 2
+),
+
+-- Agrega o total de erros de aplicação no mesmo grão (hora e nó).
+app_errors_hourly AS (
+  SELECT
+    TIMESTAMP_TRUNC(timestamp, HOUR) AS time_window,
+    involved_name, -- Assumindo que o involved_name está nos labels do recurso
+    COUNT(*) AS total_stderr_entries,
+    COUNTIF(error_category IN ('ERROR', 'EXCEPTION')) AS total_critical_errors
+  FROM
+    ${ref("gke_logs_stderr_flattened")}
+  WHERE
+    involved_name IS NOT NULL
+    ${when(incremental(), `AND timestamp > (SELECT MAX(time_window) FROM ${self()})`)}
+  GROUP BY
+    1, 2
+)
+
+-- Consolida as métricas de infra e de aplicação para a matriz de correlação final.
+SELECT
+  -- Chaves de Junção
+  infra.time_window,
+  infra.involved_name,
+
+  -- Métricas de Instabilidade da Infraestrutura
+  infra.count_oom_killed,
+  infra.count_evicted,
+  infra.count_failed_scheduling,
+  infra.count_unhealthy_probes,
+  infra.count_backoff_events,
+
+  -- Métricas de Impacto na Aplicação
+  COALESCE(app.total_stderr_entries, 0)   AS total_app_errors,
+  COALESCE(app.total_critical_errors, 0)  AS critical_app_errors
+
+FROM
+  infra_events_hourly AS infra
+LEFT JOIN
+  app_errors_hourly AS app
+  ON infra.time_window = app.time_window
+  AND infra.involved_name = app.involved_name

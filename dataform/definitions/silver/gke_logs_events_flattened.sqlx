@@ -1,0 +1,34 @@
+config {
+  type: "table",
+  schema: "gke_logs_silver",
+  tags: ["silver"],
+  name: "gke_logs_events_flattened",
+  description: "Standardized and flattened GKE events logs into structured columns for silver layer.",
+  assertions: {
+    nonNull: ["timestamp", "severity", "reason"]
+  }
+}
+
+WITH src AS (
+  SELECT
+    *
+  FROM ${ref("gke_logs_original", "events")}
+)
+
+SELECT
+  SAFE_CAST(timestamp AS TIMESTAMP) AS timestamp,
+  UPPER(TRIM(severity)) AS severity,
+  insertId,
+  'event' AS log_type,
+
+  resource.type AS resource_type,
+  resource.labels.node_name AS node_name,
+
+  NULLIF(JSON_VALUE(jsonPayload, '$.kind'), '') AS kind,
+  NULLIF(JSON_VALUE(jsonPayload, '$.involvedObject.kind'), '') AS involved_kind,
+  NULLIF(JSON_VALUE(jsonPayload, '$.involvedObject.name'), '') AS involved_name,
+  NULLIF(JSON_VALUE(jsonPayload, '$.involvedObject.namespace'), '') AS involved_namespace,
+  NULLIF(JSON_VALUE(jsonPayload, '$.reason'), '') AS reason,
+  NULLIF(JSON_VALUE(jsonPayload, '$.message'), '') AS message
+
+FROM src

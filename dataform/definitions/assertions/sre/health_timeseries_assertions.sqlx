@@ -1,0 +1,13 @@
+config {
+  type: "assertion",
+  tags: ["sre", "data-quality"]
+}
+
+SELECT
+  *
+FROM
+  ${ref("gold_gke_service_health_timeseries")}
+WHERE
+  success_rate < 0 OR success_rate > 1
+  OR error_4xx_rate < 0 OR error_4xx_rate > 1
+  OR error_5xx_rate < 0 OR error_5xx_rate > 1

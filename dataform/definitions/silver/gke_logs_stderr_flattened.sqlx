@@ -1,0 +1,52 @@
+config {
+  type: "table",
+  schema: "gke_logs_silver",
+  tags: ["silver"],
+  name: "gke_logs_stderr_flattened",
+  description: "Standardized and flattened GKE stderr logs into structured columns for silver layer.",
+  assertions: {
+    nonNull: ["timestamp", "severity", "container_name"]
+  }
+}
+
+WITH src AS (
+  SELECT
+    *
+  FROM ${ref("gke_logs_original", "stderr")}
+)
+
+SELECT
+  SAFE_CAST(timestamp AS TIMESTAMP) AS timestamp,
+  UPPER(TRIM(severity)) AS severity,
+  insertId,
+  'stderr' AS log_type,
+
+  resource.type AS resource_type,
+  resource.labels.project_id AS project_id,
+  resource.labels.cluster_name AS cluster_name,
+  resource.labels.namespace_name AS namespace_name,
+  resource.labels.pod_name AS pod_name,
+  resource.labels.container_name AS container_name,
+  labels.k8s_pod_app AS k8s_pod_app,
+
+  textPayload,
+
+  NULLIF(JSON_VALUE(jsonPayload, '$.message'), '') AS json_message,
+  NULLIF(JSON_VALUE(jsonPayload, '$.uuid'), '{uuid}') AS json_uuid,
+  SAFE_CAST(JSON_VALUE(jsonPayload, '$.status_code') AS INT64) AS json_status_code,
+  NULLIF(JSON_VALUE(jsonPayload, '$.http_method'), '{http_method}') AS json_http_method,
+  NULLIF(JSON_VALUE(jsonPayload, '$.user_id'), '') AS json_user_id,
+  NULLIF(JSON_VALUE(jsonPayload, '$.item_id'), '') AS json_item_id,
+
+  -- Common error patterns in stderr
+  CASE
+    WHEN UPPER(textPayload) LIKE '%ERROR%' OR UPPER(JSON_VALUE(jsonPayload, '$.message')) LIKE '%ERROR%' THEN 'ERROR'
+    WHEN UPPER(textPayload) LIKE '%WARN%' OR UPPER(JSON_VALUE(jsonPayload, '$.message')) LIKE '%WARN%' THEN 'WARNING'
+    WHEN UPPER(textPayload) LIKE '%EXCEPTION%' THEN 'EXCEPTION'
+    ELSE 'OTHER'
+  END AS error_category,
+
+  CASE WHEN textPayload IS NOT NULL THEN TRUE ELSE FALSE END AS has_text_payload,
+  CASE WHEN jsonPayload IS NOT NULL THEN TRUE ELSE FALSE END AS has_json_payload
+
+FROM src

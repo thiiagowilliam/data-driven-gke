@@ -1,0 +1,43 @@
+config {
+  type: "table",
+  schema: "gke_logs_gold",
+  name: "gold_business_funnel_invoices",
+  tags: ["gold", "business", "process-mining"]
+}
+
+-- Este CTE usa funções de janela para encontrar o status final de cada fatura de forma eficiente.
+WITH ranked_events AS (
+  SELECT
+    json_invoice_id,
+    FIRST_VALUE(json_status_code) OVER (PARTITION BY json_invoice_id ORDER BY timestamp DESC) AS final_status_code
+  FROM
+    ${ref("gke_logs_stdout_flattened")}
+  WHERE
+    json_invoice_id IS NOT NULL
+)
+
+-- A agregação final agrupa todos os eventos por fatura para construir a jornada.
+SELECT
+  -- Chave de Negócio
+  logs.json_invoice_id,
+
+  -- Timestamps e Duração
+  MIN(logs.timestamp)                                               AS start_time,
+  MAX(logs.timestamp)                                               AS last_update_time,
+  TIMESTAMP_DIFF(MAX(logs.timestamp), MIN(logs.timestamp), SECOND)  AS processing_duration_seconds,
+
+  -- Atributos da Jornada
+  ANY_VALUE(ranked.final_status_code)                               AS final_status_code,
+  COUNT(DISTINCT logs.json_event_name)                              AS distinct_events_count,
+  LOGICAL_OR(logs.json_status_code >= 400)                          AS encountered_errors,
+  ARRAY_AGG(DISTINCT logs.k8s_pod_app IGNORE NULLS)                 AS involved_services
+
+FROM
+  ${ref("gke_logs_stdout_flattened")} AS logs
+JOIN
+  ranked_events AS ranked
+  ON logs.json_invoice_id = ranked.json_invoice_id
+WHERE
+  logs.json_invoice_id IS NOT NULL
+GROUP BY
+  logs.json_invoice_id

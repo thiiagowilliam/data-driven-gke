@@ -1,0 +1,72 @@
+config {
+  type: "incremental",
+  schema: "gke_logs_gold",
+  name: "gold_gke_service_health_timeseries",
+  bigquery: {
+    partitionBy: "DATE(time_window)"
+  },
+  tags: ["gold", "sre", "timeseries"]
+}
+
+js {
+  const common = require("includes/common");
+}
+
+-- Este CTE pré-agrega métricas de negócio e performance a partir dos logs de stdout.
+WITH stdout_metrics AS (
+  SELECT
+    TIMESTAMP_TRUNC(timestamp, HOUR) as hour_window,
+    CAST(FLOOR(EXTRACT(MINUTE FROM timestamp) / 5) * 5 AS INT64) AS five_minute_interval,
+    k8s_pod_app,
+    ${common.getPodVersion("pod_name")} AS pod_version_hash, -- Extrai o hash da versão do pod
+    COUNT(*)                                       AS total_requests,
+    COUNTIF(json_status_code BETWEEN 200 AND 299)  AS success_requests,
+    COUNTIF(json_status_code BETWEEN 400 AND 499)  AS client_error_requests,
+    COUNTIF(json_status_code >= 500)               AS server_error_requests
+  FROM
+    ${ref("gke_logs_stdout_flattened")}
+  WHERE
+    k8s_pod_app IS NOT NULL
+    ${when(incremental(), `AND timestamp > (SELECT MAX(time_window) FROM ${self()})`)}
+  GROUP BY
+    1, 2, 3, pod_name
+),
+
+-- Este CTE pré-agrega erros lógicos da aplicação a partir dos logs de stderr.
+stderr_metrics AS (
+  SELECT
+    TIMESTAMP_TRUNC(timestamp, HOUR) as hour_window,
+    CAST(FLOOR(EXTRACT(MINUTE FROM timestamp) / 5) * 5 AS INT64) AS five_minute_interval,
+    k8s_pod_app,
+    ${common.getPodVersion("pod_name")}   AS pod_version_hash,
+    COUNTIF(error_category IN ('ERROR', 'EXCEPTION')) AS total_application_errors
+  FROM
+    ${ref("gke_logs_stderr_flattened")}
+  WHERE
+    k8s_pod_app IS NOT NULL
+    ${when(incremental(), `AND timestamp > (SELECT MAX(time_window) FROM ${self()})`)}
+  GROUP BY
+    1, 2, 3, pod_name, 4
+)
+
+-- Junção final para criar a série temporal de saúde do serviço.
+SELECT
+  -- Chaves de Agregação
+  TIMESTAMP_ADD(s.hour_window, INTERVAL s.five_minute_interval MINUTE) AS time_window,
+  COALESCE(s.k8s_pod_app, e.k8s_pod_app)                  AS service_name,
+  COALESCE(s.pod_version_hash, e.pod_version_hash)        AS pod_version,
+
+  -- Métricas de Volume e Erro
+  COALESCE(s.total_requests, 0)                           AS total_requests,
+  SAFE_DIVIDE(s.success_requests, s.total_requests)       AS success_rate,
+  SAFE_DIVIDE(s.client_error_requests, s.total_requests)  AS error_4xx_rate,
+  SAFE_DIVIDE(s.server_error_requests, s.total_requests)  AS error_5xx_rate,
+  COALESCE(e.total_application_errors, 0)                 AS total_application_errors
+FROM
+  stdout_metrics s
+FULL OUTER JOIN
+  stderr_metrics e
+  ON s.hour_window = e.hour_window
+  AND s.five_minute_interval = e.five_minute_interval
+  AND s.k8s_pod_app = e.k8s_pod_app
+  AND s.pod_version_hash = e.pod_version_hash

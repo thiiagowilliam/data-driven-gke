@@ -1,0 +1,35 @@
+config {
+  type: "table",
+  schema: "gke_logs_silver",
+  tags: ["silver"],
+  name: "gke_logs_cloudaudit_flattened",
+  description: "Standardized and flattened GKE Cloud Audit logs into structured columns for silver layer.",
+  assertions: {
+    nonNull: ["timestamp", "severity", "method_name"]
+  }
+}
+
+WITH src AS (
+  SELECT
+    *
+  FROM ${ref("gke_logs_original", "cloudaudit")}
+)
+
+SELECT
+  SAFE_CAST(timestamp AS TIMESTAMP) AS timestamp,
+  UPPER(TRIM(severity)) AS severity,
+  insertId,
+  'cloudaudit' AS log_type,
+
+  resource.type AS resource_type,
+  
+  -- Audit specific fields
+  protoPayload.methodName AS method_name,
+  CAST(NULL AS STRING) AS resource_name, -- missing from raw logs
+  protoPayload.authenticationInfo.principalEmail AS principal_email,
+  protoPayload.requestMetadata.callerIp AS caller_ip,
+  protoPayload.serviceName AS service_name,
+  
+  TO_JSON_STRING(protoPayload) AS raw_payload
+
+FROM src
