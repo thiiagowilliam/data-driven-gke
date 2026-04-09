@@ -1,10 +1,9 @@
-# fake-gke-logs/generate.py
-
 import json
 import random
 import datetime
 import uuid
 import string
+import argparse
 
 from distributions import (
     TABLE_TARGETS, CLUSTERS, NAMESPACES, CONTAINERS, SEVERITY_DISTRIBUTION,
@@ -14,6 +13,7 @@ from distributions import (
     K8S_EVENT_REASONS, K8S_EVENT_KINDS
 )
 
+# ... (todas as funções auxiliares como weighted_choice, generate_stdout_stderr, etc. permanecem aqui) ...
 def weighted_choice(choices):
     """Chooses from a dictionary of items with weights."""
     total = sum(choices.values())
@@ -74,7 +74,7 @@ def generate_stdout_stderr(timestamp, severity, container_name, pod_name, cluste
             }
         },
         "labels": {
-            "k8s-pod/app": container_name,
+            "k8s_pod_app": container_name,
             # ... other realistic labels
         },
     }
@@ -138,13 +138,18 @@ def generate_events(timestamp, severity):
         }
     }
 
-
 def main():
-    """Main function to generate all log files."""
-    start_date = datetime.datetime.now() - datetime.timedelta(days=30)
-    end_date = datetime.datetime.now()
+    """Main function to generate all log files for a specific date range."""
+    parser = argparse.ArgumentParser(description="Generate GKE logs for a date range.")
+    parser.add_argument("--start-date", required=True, help="Start date in YYYY-MM-DD format.")
+    parser.add_argument("--end-date", required=True, help="End date in YYYY-MM-DD format.")
+    args = parser.parse_args()
 
-    # Simplified generation - a real one would be more sophisticated
+    start_date = datetime.datetime.fromisoformat(args.start_date)
+    end_date = datetime.datetime.fromisoformat(args.end_date)
+    
+    print(f"Generating logs from {args.start_date} to {args.end_date}")
+
     for table_name, num_rows in TABLE_TARGETS.items():
         print(f"Generating {num_rows} rows for {table_name}...")
         with open(f"data/{table_name}.jsonl", "w") as f:
@@ -173,7 +178,7 @@ def main():
                         "jsonPayload": {"message": f"Log for {table_name}"}
                     }
 
-                f.write(json.dumps(log_entry) + "\n")
+                f.write(json.dumps(log_entry) + "\\n")
 
     print("Done generating fake data.")
 
