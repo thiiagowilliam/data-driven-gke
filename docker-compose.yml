@@ -1,5 +1,4 @@
 # docker-compose.yml
-version: '3.8'
 
 x-airflow-common: &airflow-common
   build: 
@@ -10,13 +9,21 @@ x-airflow-common: &airflow-common
     - AIRFLOW__CORE__LOAD_EXAMPLES=false
     - AIRFLOW__CORE__ENABLE_XCOM_PICKLING=true
     - AIRFLOW__DATABASE__SQL_ALCHEMY_CONN=postgresql+psycopg2://airflow:airflow@postgres/airflow
+    - AIRFLOW__CORE__SECRET_KEY=46747a507a4a776b614138673752675a34336c58476d6537336a53716a707153
+    - AIRFLOW__CORE__EXECUTION_API_SERVER_URL=http://airflow-api-server:8080/execution/
+    - AIRFLOW__CORE__AUTH_MANAGER=airflow.api_fastapi.auth.managers.simple.simple_auth_manager.SimpleAuthManager
+    - AIRFLOW__CORE__HOSTNAME_CALLABLE=socket.gethostname
     - AIRFLOW__LOGGING__LOGGING_LEVEL=INFO
+    - AIRFLOW__CORE__FERNET_KEY=X72KBJDtflfLbYQRZ2N0IQ-yrOQ3l4WYI8ua3-OpjPU=
+    - AIRFLOW__API_AUTH__JWT_SECRET=+ISFsMWl/F98c9lK+/FTKQ==
+    - AIRFLOW_VAR_DATAFORM_REPOSITORY_ID=pager_duty
+    - AIRFLOW_VAR_DATAFORM_REGION=northamerica-northeast1
   volumes:
     - ./airflow/dags:/opt/airflow/dags
     - ./airflow/logs:/opt/airflow/logs
     - ./airflow/plugins:/opt/airflow/plugins
     - .:/opt/airflow/project                 
-    - ${HOME}/.config/gcloud:/home/airflow/.config/gcloud:ro
+    - ${HOME}/.config/gcloud:/home/airflow/.config/gcloud
   depends_on:
     postgres:
       condition: service_healthy
@@ -45,19 +52,13 @@ services:
       - -c
       - |
         pip install --no-cache-dir apache-airflow-providers-google
-        airflow db init
-        airflow users create \
-          --username admin \
-          --password admin \
-          --firstname Admin \
-          --lastname User \
-          --role Admin \
-          --email admin@example.com || true
+        airflow db migrate
     restart: "no"
 
   airflow-api-server:
     <<: *airflow-common
-    command: api server
+    hostname: airflow-api-server
+    command: api-server --apps all
     ports:
       - "8080:8080"
     healthcheck:
@@ -69,6 +70,7 @@ services:
 
   airflow-scheduler:
     <<: *airflow-common
+    hostname: airflow-scheduler
     command: scheduler
     healthcheck:
       test: ["CMD-SHELL", 'airflow jobs check --job-type SchedulerJob --hostname "$${HOSTNAME}"']

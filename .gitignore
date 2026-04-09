@@ -1,0 +1,14 @@
+# Dependencies
+node_modules/
+__pycache__/
+
+# Dataform
+dataform/node_modules/
+.df-credentials.json
+
+# Airflow
+airflow/logs/
+*.pyc
+
+# Data
+data/
